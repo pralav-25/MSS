@@ -236,12 +236,6 @@ and adjust the paths before running the commands.
 #. Copy ``OPERATIONS_DATA`` and ``UPLOAD_FOLDER`` into the same backup set. The built-in
    paths are ``~/mss/colabdata/filedata`` and ``~/mss/colabdata/uploads``, respectively.
    Include the hidden ``.git`` directories of the repositories created by MSColab.
-#. Preserve symbolic links to operation directories. For each external target, record
-   its path and back up the entire target repository, including its Git history.
-
-MSColab creates standalone repositories. If you have configured a linked Git worktree
-yourself, also preserve its ``.git`` file and the main repository, including the worktree
-metadata in ``.git/worktrees``.
 
 **Recovery** (SQLite or PostgreSQL):
 
@@ -249,10 +243,8 @@ metadata in ``.git/worktrees``.
    Save the current database separately and move both current directories aside so you can roll back.
 #. Restore the database and both directories from the same backup set. Restore the files
    into empty locations at the configured paths, preserving ownership and permissions.
-#. Move any existing external targets aside and restore the saved repositories to their
-   original paths, including any main repository saved above. Check that each link
-   resolves and that you can read the operation's Git history.
-#. Restart MSColab only after verifying the database, tracks and uploads.
+#. Check that you can read each operation's Git history. Verify the database, tracks
+   and uploads before restarting MSColab.
 
 For SQLite, use the `sqlite3 command-line shell <https://www.sqlite.org/cli.html>`_.
 Use a new backup filename. The following example uses the default database path and restricts access
@@ -287,7 +279,7 @@ fails or the integrity check reports a problem::
         sqlite3 "$HOME/mss/colabdata/mscolab.db" ".restore '$tmp'"
     )
 
-For PostgreSQL, ``pg_dump`` and ``psql`` do not read ``mscolab_settings.py``. In both
+For PostgreSQL, ``pg_dump``, ``createdb`` and ``psql`` do not read ``mscolab_settings.py``. In both
 the shell and the cron job, set the
 `connection environment variables <https://www.postgresql.org/docs/current/libpq-envars.html>`_
 to match ``SQLALCHEMY_DATABASE_URI``. Set ``PGHOST``, ``PGPORT`` and ``PGUSER`` for the host,
@@ -308,13 +300,17 @@ run `pg_dump <https://www.postgresql.org/docs/current/app-pgdump.html>`_::
         pg_dump -d mscolab -f output.sql
     )
 
-Create an empty PostgreSQL database (named ``mscolab_restored`` in this example), then restore the same dump
-with `psql <https://www.postgresql.org/docs/current/app-psql.html>`_::
+Use `createdb <https://www.postgresql.org/docs/current/app-createdb.html>`_ as a database
+administrator (here ``postgres``) to create an empty database owned by MSColab's role.
+Keep ``PGUSER`` set to that role so `psql <https://www.postgresql.org/docs/current/app-psql.html>`_
+restores the dump as the same user. If a SQL command fails, ``psql`` rolls back the
+entire restore and leaves the new database empty::
 
-    psql -d mscolab_restored -v ON_ERROR_STOP=1 -f output.sql
+    createdb -U postgres -O "$PGUSER" mscolab_restored &&
+        psql -X -d mscolab_restored --single-transaction -v ON_ERROR_STOP=1 -f output.sql
 
-Before restarting MSColab, update ``SQLALCHEMY_DATABASE_URI`` in ``mscolab_settings.py`` to point
-to ``mscolab_restored`` and verify that the matching files are in place.
+After the restore succeeds, update ``SQLALCHEMY_DATABASE_URI`` in ``mscolab_settings.py`` to point
+to ``mscolab_restored``. Verify that the matching files are in place before restarting MSColab.
 
 The following cron script dumps the database while MSColab is running. It does not
 capture matching operation files and uploads. For a matching backup set, follow the steps
